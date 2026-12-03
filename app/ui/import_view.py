@@ -11,6 +11,7 @@ from app.core.history import is_missing_shot_issue
 from app.core.importer import DuplicateSkillError, ImportRowError, ImportSummary, import_block
 from app.core.settings import get_json_setting, get_setting, set_json_setting, set_setting
 from app.db.connection import get_connection
+from app.ui.messages import show_error, show_info
 from app.ui.ocr_label_dialog import show_label_dialog
 
 if TYPE_CHECKING:
@@ -364,7 +365,7 @@ def build_import_view(
 
     def report_progress(done: int, total: int) -> None:
         progress_bar.value = done / total if total else 1
-        status_text.value = f"取込中... {done}/{total}"
+        show_info(status_text, f"取込中... {done}/{total}")
         page.update()
 
     def ask_show_results(batch_id: int, label: str | None) -> None:
@@ -414,7 +415,8 @@ def build_import_view(
     def finish_import(summary: ImportSummary, label: str | None, extra_lines: list[str]) -> None:
         """取込結果を表示し、他タブの一覧更新と「結果を表示しますか」の確認を行う（nx / 8bit 共通）。"""
         failed, unread = summary.errors, summary.unread_count
-        status_text.value = (
+        show_info(
+            status_text,
             f"取込完了: 成功 {summary.imported_count}件 / エラー {summary.error_count}件"
             f"（読込失敗 {len(failed)}件・欠番 {len(summary.skipped_results)}件"
             + (f"・確認が必要な画像 {unread}枚" if unread else "")
@@ -440,13 +442,13 @@ def build_import_view(
         label = label_radio_group.value or None
 
         if not text.strip():
-            status_text.value = "result_logを入力してください"
+            show_error(status_text, "result_logを入力してください")
             page.update()
             return
 
         set_busy(True)
         progress_bar.value = 0
-        status_text.value = "取込を開始しました..."
+        show_info(status_text, "取込を開始しました...")
         page.update()
 
         conn = get_connection(db_path)
@@ -454,15 +456,15 @@ def build_import_view(
             summary = import_block(conn, text, label, progress_callback=report_progress)
         except DuplicateSkillError as exc:
             # NX が結果を読み間違えている。他の練成結果も正しくない可能性が高いので、ログごと取り込まない
-            status_text.value = f"{exc}\nゲーム画面の明るさが適切でない可能性が高いため、このログは取り込みません。"
+            show_error(status_text, f"{exc}\nゲーム画面の明るさが適切でない可能性が高いため、このログは取り込みません。")
             set_busy(False)
             return
         except ImportRowError as exc:  # 想定外のエラーでも画面を固めず、失敗した行を見せる
-            status_text.value = f"取込に失敗しました: {exc.cause}\n失敗した行: {exc.line}"
+            show_error(status_text, f"取込に失敗しました: {exc.cause}\n失敗した行: {exc.line}")
             set_busy(False)
             raise
         except Exception as exc:  # 想定外のエラーでも画面を固めない
-            status_text.value = f"取込に失敗しました: {exc}"
+            show_error(status_text, f"取込に失敗しました: {exc}")
             set_busy(False)
             raise
         finally:
@@ -473,7 +475,7 @@ def build_import_view(
     async def on_clipboard_click(e: ft.Event[ft.Button]) -> None:
         text = await ft.Clipboard().get()
         if not text or not text.strip():
-            status_text.value = "クリップボードに読み取れるデータがありません"
+            show_error(status_text, "クリップボードに読み取れるデータがありません")
             page.update()
             return
         page.run_thread(do_import, text)
@@ -529,7 +531,7 @@ def build_import_view(
             return
         last_progress_update[0] = now
         progress_bar.value = done / total if total else None   # None は進み具合の分からない表示
-        status_text.value = text
+        show_info(status_text, text)
         page.update()
 
     def do_image_import(
@@ -549,7 +551,7 @@ def build_import_view(
             from app.ocr.image_import import NoImagesError, start_image_reading
             from app.ocr.kuijin_ocr import UnsupportedResolutionError
         except Exception as exc:
-            status_text.value = f"画像の読み取りに失敗しました: {exc}"
+            show_error(status_text, f"画像の読み取りに失敗しました: {exc}")
             set_busy(False)
             raise
 
@@ -559,13 +561,14 @@ def build_import_view(
                 Path(image_dir), db_path.parent, base_slot, zenny_step, minus_skills, image_progress, table
             )
         except NoImagesError as exc:
-            status_text.value = str(exc)
+            show_error(status_text, str(exc))
             set_busy(False)
             return
         except UnsupportedResolutionError as exc:
             # 1 枚でもあれば取込は行わない（DB にも見本にも何も保存しない）。該当する画像をすべて示す
             shown = exc.files[:_MAX_LISTED_FILES]
-            status_text.value = (
+            show_error(
+                status_text,
                 f"{exc}\n該当する画像をフォルダから除いてから、もう一度取り込んでください。\n"
                 + "\n".join(f"・{Path(path).name}（{size}）" for path, size in shown)
                 + (f"\n…ほか {len(exc.files) - len(shown)} 枚" if len(exc.files) > len(shown) else "")
@@ -573,7 +576,7 @@ def build_import_view(
             set_busy(False)
             return
         except Exception as exc:  # 読み取り中の想定外のエラーでも画面を固めない
-            status_text.value = f"画像の読み取りに失敗しました: {exc}"
+            show_error(status_text, f"画像の読み取りに失敗しました: {exc}")
             set_busy(False)
             raise
 
@@ -584,12 +587,12 @@ def build_import_view(
 
         def on_labels(labels: dict[tuple[str, int], str] | None) -> None:
             if labels is None:
-                status_text.value = "取込を中止しました（新しい見本は保存していません）"
+                show_info(status_text, "取込を中止しました（新しい見本は保存していません）")
                 set_busy(False)
                 return
             page.run_thread(finish_image_import_with, session, label, labels)
 
-        status_text.value = f"新しい見本が {len(pending)}個 あります。正しいラベルを選んでください。"
+        show_info(status_text, f"新しい見本が {len(pending)}個 あります。正しいラベルを選んでください。")
         page.update()
         show_label_dialog(page, pending, base_slot, on_labels)
 
@@ -597,14 +600,15 @@ def build_import_view(
         """入力されたラベルで読み取り結果を作り、取込元 8bit のバッチとして保存する。"""
         from app.ocr.image_import import TooManyReviewError, finish_image_import
 
-        status_text.value = "読み取り結果を作成中..."
+        show_info(status_text, "読み取り結果を作成中...")
         page.update()
         conn = get_connection(db_path)
         try:
             result = finish_image_import(conn, session, label, labels, image_progress)
         except TooManyReviewError as exc:
             # 何が原因かはアプリには分からないので、確かめることを並べる（DB にも見本にも何も保存していない）
-            status_text.value = (
+            show_error(
+                status_text,
                 f"{exc}。\n入力（防具・初期スロット・防具が元から持つスキル・抽選テーブル・1回のゼニー）が"
                 "合っているかを確かめてください。\n合っている場合は、アプリが対応していない表示（スロットの並びが"
                 "マッスル腕・ギルパレ脚・クシャ胴と違う防具など）の可能性があります。画像を添えて開発者に連絡してください。"
@@ -612,7 +616,7 @@ def build_import_view(
             set_busy(False)
             return
         except Exception as exc:
-            status_text.value = f"画像からの取込に失敗しました: {exc}"
+            show_error(status_text, f"画像からの取込に失敗しました: {exc}")
             set_busy(False)
             raise
         finally:
@@ -666,7 +670,7 @@ def build_import_view(
             save_ocr_params(label_radio_group.value)
         # 別スレッドに渡す前に、押したことを画面に出してボタンを押せなくする（二度押しで二回実行されないように）
         progress_bar.value = None   # 切り出しが始まるまでは、進み具合の分からない表示
-        status_text.value = "画像の読み取りを開始しました..."
+        show_info(status_text, "画像の読み取りを開始しました...")
         set_busy(True)
         page.run_thread(
             do_image_import,

@@ -11,6 +11,7 @@ from app.core.skill_sets import (
     save_skill_set,
 )
 from app.db.connection import get_connection
+from app.ui.messages import show_error, show_info
 
 _SKILLS_PER_ROW = 5
 _SUMMARY_CHIPS_PER_ROW = 8
@@ -168,7 +169,7 @@ def build_skill_set_manager_content(page: ft.Page, db_path: Path) -> ft.Control:
             conn.close()
 
         refresh_saved_sets_list()
-        save_set_status_text.value = f"「{name}」として保存しました"
+        show_info(save_set_status_text, f"「{name}」として保存しました")
         save_set_name_field.value = ""
         page.update()
 
@@ -198,11 +199,11 @@ def build_skill_set_manager_content(page: ft.Page, db_path: Path) -> ft.Control:
         ]
 
         if not name:
-            save_set_status_text.value = "名前を入力してください"
+            show_error(save_set_status_text, "名前を入力してください")
             page.update()
             return
         if not selected_names:
-            save_set_status_text.value = "スキルを1つ以上選択してください"
+            show_error(save_set_status_text, "スキルを1つ以上選択してください")
             page.update()
             return
 
@@ -235,7 +236,8 @@ def build_skill_set_manager_content(page: ft.Page, db_path: Path) -> ft.Control:
         for skill_name, checkbox in skill_checkboxes.items():
             checkbox.value = skill_name in names_set
         update_selected_summary()
-        save_set_status_text.value = (
+        show_info(
+            save_set_status_text,
             f"「{name}」の内容をチェックボックスに読み込みました"
         )
         page.update()
@@ -271,7 +273,7 @@ def build_skill_set_manager_content(page: ft.Page, db_path: Path) -> ft.Control:
                 conn.close()
             page.pop_dialog()
             refresh_saved_sets_list()
-            save_set_status_text.value = f"「{name}」を削除しました"
+            show_info(save_set_status_text, f"「{name}」を削除しました")
             page.update()
 
         def cancel_delete(e: ft.Event[ft.TextButton]) -> None:

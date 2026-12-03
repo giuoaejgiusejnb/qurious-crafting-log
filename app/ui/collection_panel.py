@@ -10,6 +10,7 @@ from app.core.collection import (
 )
 from app.core.search import fetch_result_images, fetch_skill_breakdown
 from app.db.connection import get_connection
+from app.ui.messages import show_error, show_info
 from app.ui.skills_display import build_skills_wrap, signed_text
 from app.ui.unread_viewer import image_button, show_result_image_viewer
 
@@ -40,7 +41,7 @@ def build_collection_panel(
                     set_collected(conn, result_id, batch_id, bool(checkbox.value))
                 except CollectionLimitError as exc:
                     checkbox.value = False
-                    status_text.value = str(exc)
+                    show_error(status_text, str(exc))
                     page.update()
                     return
             finally:
@@ -78,7 +79,7 @@ def build_collection_panel(
                 return []
             return [image_button(lambda: show_result_image_viewer(page, image_items, image_index[result_id]))]
 
-        status_text.value = f"バッチ #{batch_id}: 回収予定{len(rows)}件"
+        show_info(status_text, f"バッチ #{batch_id}: 回収予定{len(rows)}件")
 
         results_list.controls.clear()
         if not rows:

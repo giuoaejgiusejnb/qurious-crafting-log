@@ -279,6 +279,29 @@ def test_search_filters_by_resistance_range(conn):
     assert [r.zeny_count for r in rows] == [2]
 
 
+def test_search_filters_by_slot_range(conn):
+    text = "\n".join(
+        build_row(zeny_count=n + 1, slot_add=n, skills=[("攻撃", 2)]) for n in range(7)
+    )
+    import_block(conn, text)
+
+    params = SearchParams(min_slot=2, max_slot=4)
+    assert [r.zeny_count for r in search_results(conn, params)] == [3, 4, 5]
+    assert count_results(conn, params) == 3
+
+
+def test_search_filters_by_slot_with_only_one_side(conn):
+    text = "\n".join(
+        build_row(zeny_count=n + 1, slot_add=n, skills=[("攻撃", 2)]) for n in range(4)
+    )
+    import_block(conn, text)
+
+    assert [r.zeny_count for r in search_results(conn, SearchParams(min_slot=2))] == [3, 4]
+    assert [r.zeny_count for r in search_results(conn, SearchParams(max_slot=1))] == [1, 2]
+    # 未選択（None）ならスロットでは絞り込まない
+    assert len(search_results(conn, SearchParams())) == 4
+
+
 def test_search_filters_by_date_range(conn):
     summary1 = import_block(conn, build_row(zeny_count=1, skills=[("攻撃", 2)]))
     conn.execute(
