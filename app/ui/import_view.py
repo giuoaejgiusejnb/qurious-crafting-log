@@ -412,16 +412,23 @@ def build_import_view(
         )
         page.show_dialog(dialog)
 
-    def finish_import(summary: ImportSummary, label: str | None, extra_lines: list[str]) -> None:
-        """取込結果を表示し、他タブの一覧更新と「結果を表示しますか」の確認を行う（nx / 8bit 共通）。"""
+    def finish_import(summary: ImportSummary, label: str | None, extra_lines: list[str],
+                      image_duplicate_count: int = 0) -> None:
+        """取込結果を表示し、他タブの一覧更新と「結果を表示しますか」の確認を行う（nx / 8bit 共通）。
+
+        image_duplicate_count は 8bit で、同じ回を撮った画像として読み取りの段階で除いた枚数。
+        8bit では読み取りの段階で同じ回が 1 行にまとまり、保存時の重複除外（幽霊行）は常に 0 件になるので、
+        「重複除外」にはこの枚数を足して出す。
+        """
         failed, unread = summary.errors, summary.unread_count
+        duplicate_count = summary.dropped_duplicate_count + image_duplicate_count
         show_info(
             status_text,
             f"取込完了: 成功 {summary.imported_count}件 / エラー {summary.error_count}件"
             f"（読込失敗 {len(failed)}件・欠番 {len(summary.skipped_results)}件"
             + (f"・確認が必要な画像 {unread}枚" if unread else "")
             + "".join(f"・{line}" for line in extra_lines)
-            + f"） / 重複除外 {summary.dropped_duplicate_count}件"
+            + f"） / 重複除外 {duplicate_count}件"
             f"（バッチID: {summary.batch_id}）"
         )
         status_text.value += "\n詳細は履歴タブの「エラー」欄から確認できます。"
@@ -631,7 +638,7 @@ def build_import_view(
         by_name = {Path(path).name: str(Path(path).resolve()) for path in session.paths}
         unread_items[:] = [(count, zeny, by_name[name], exact) for _, count, zeny, name, _, exact in run.report.review]
         unread_batch[0] = result.summary.batch_id
-        finish_import(result.summary, label, extra)
+        finish_import(result.summary, label, extra, run.report.duplicate_count)
         if unread_items:
             unread_button.content = f"確認が必要な画像 {len(unread_items)}枚 を見る"
             unread_button.visible = True
