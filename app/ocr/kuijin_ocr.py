@@ -25,7 +25,7 @@
   背景（中央値）との差で行う。
 
 使い方（リポジトリ直下で実行）:
-  python -m app.ocr.kuijin_ocr --base-slot 3 --zenny-step 4000 samples/base_slot3/aaaa -o result.txt
+  python -m app.ocr.kuijin_ocr --base-slot 3 --zenny-step 4000 samples/base_slot3/1001_1 -o result.txt
   （--detail detail.csv を付けると、1 枚ごとの詳しい読み取り結果も CSV で出す）
   python -m app.ocr.kuijin_ocr --base-slot 6 samples/base_slot6/switch2 --slot-sheet slot_check.png   # スロットの名前を目で確認する
   python -m app.ocr.kuijin_ocr --save-signature screen1 <結果画面の画像>   # 画面判定用の見本を作る
