@@ -32,6 +32,8 @@ def test_set_and_get_armor_defaults_roundtrip(conn):
         max_resistance=3,
         has_deficiency=0,
         sort="total_cost_desc",
+        min_slot=1,
+        max_slot=3,
     )
     set_armor_defaults(conn, "クシャ胴", saved)
 
@@ -69,3 +71,21 @@ def test_list_armors_using_skill_set_finds_matching_armors(conn):
     assert list_armors_using_skill_set(conn, "攻撃セット") == ["A", "B"]
     assert list_armors_using_skill_set(conn, "回復セット") == ["C"]
     assert list_armors_using_skill_set(conn, "存在しない集合") == []
+
+
+def test_get_armor_defaults_treats_missing_slot_as_unselected(conn):
+    # スロットの項目を足す前に保存した初期設定には、min_slot/max_slot が無い
+    import json
+
+    from app.core.settings import set_setting
+
+    set_setting(
+        conn,
+        "armor_search_defaults",
+        json.dumps({"クシャ胴": {"threshold": 2, "min_total_cost": 6}}, ensure_ascii=False),
+    )
+    defaults = get_armor_defaults(conn, "クシャ胴")
+
+    assert defaults.threshold == 2
+    assert defaults.min_slot is None
+    assert defaults.max_slot is None

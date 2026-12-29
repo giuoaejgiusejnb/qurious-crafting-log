@@ -20,6 +20,8 @@ DEFAULT_SORT = "craft_order"
 # でも同じ選択肢を使うため、ここに集約する。
 COST_OPTIONS = [str(n) for n in range(0, 43, 3)]
 RESISTANCE_OPTIONS = [str(n) for n in range(-9, 10)]
+# 追加スロット（results.slot_add、+0〜+6）の選択肢
+SLOT_OPTIONS = [str(n) for n in range(0, 7)]
 
 
 @dataclass
@@ -37,6 +39,8 @@ class SearchParams:
     )
     min_resistance: int | None = None
     max_resistance: int | None = None
+    min_slot: int | None = None  # 追加スロット（slot_add）。None=絞り込みなし
+    max_slot: int | None = None
     sort: str = DEFAULT_SORT
     limit: int = 200
     offset: int = 0
@@ -132,6 +136,12 @@ def _build_filtered_from_and_where(params: SearchParams) -> tuple[str, list[obje
     if params.max_resistance is not None:
         query += " AND r.print_resistance <= ?"
         query_args.append(params.max_resistance)
+    if params.min_slot is not None:
+        query += " AND r.slot_add >= ?"
+        query_args.append(params.min_slot)
+    if params.max_slot is not None:
+        query += " AND r.slot_add <= ?"
+        query_args.append(params.max_slot)
 
     return query, query_args
 

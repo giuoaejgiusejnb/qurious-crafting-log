@@ -10,6 +10,7 @@ from app.core.search import (
     COST_OPTIONS,
     DEFAULT_SORT,
     RESISTANCE_OPTIONS,
+    SLOT_OPTIONS,
     SearchParams,
     count_results,
     explain_missing_craft,
@@ -24,6 +25,7 @@ from app.core.skill_colors import get_negative_skill_color, get_positive_skill_c
 from app.core.skill_registry import SkillRegistry
 from app.core.skill_sets import get_skill_set, list_skill_set_names
 from app.db.connection import get_connection
+from app.ui.messages import show_error, show_info
 from app.ui.skills_display import aligned_number, build_skills_wrap, signed_text
 from app.ui.unread_viewer import image_button, show_result_image_viewer
 
@@ -353,6 +355,25 @@ def build_search_view(
         ],
     )
 
+    slot_min_dropdown = ft.Dropdown(
+        label="スロット以上",
+        width=140,
+        value=_UNSELECTED,
+        options=[
+            ft.DropdownOption(key=_UNSELECTED, text="（未選択）"),
+            *[ft.DropdownOption(key=n, text=n) for n in SLOT_OPTIONS],
+        ],
+    )
+    slot_max_dropdown = ft.Dropdown(
+        label="スロット以下",
+        width=140,
+        value=_UNSELECTED,
+        options=[
+            ft.DropdownOption(key=_UNSELECTED, text="（未選択）"),
+            *[ft.DropdownOption(key=n, text=n) for n in SLOT_OPTIONS],
+        ],
+    )
+
     def condition_heading(text: str) -> ft.Control:
         # 検索ボタンほどではないが、他の項目より目に留まるよう色と大きさをつける
         return ft.Text(
@@ -364,6 +385,8 @@ def build_search_view(
         [
             condition_heading("コスト"),
             ft.Row([cost_min_dropdown, cost_max_dropdown]),
+            condition_heading("スロット"),
+            ft.Row([slot_min_dropdown, slot_max_dropdown]),
             condition_heading("防具"),
             ft.Row([label_dropdown]),
             condition_heading("スキル"),
@@ -477,7 +500,7 @@ def build_search_view(
                     checkbox.value = (
                         False  # 上限超過は必ず「チェックしようとした」失敗なので戻す
                     )
-                    status_text.value = str(exc)
+                    show_error(status_text, str(exc))
                     checked = False
             finally:
                 conn.close()
@@ -584,11 +607,11 @@ def build_search_view(
             min_total_cost = int(cost_min_dropdown.value or _DEFAULT_COST_MIN)
             max_total_cost = int(cost_max_dropdown.value or _DEFAULT_COST_MAX)
         except ValueError:
-            status_text.value = "コストの指定が不正です"
+            show_error(status_text, "コストの指定が不正です")
             page.update()
             return None
         if min_total_cost > max_total_cost:
-            status_text.value = "「コスト以上」は「コスト以下」より大きくできません"
+            show_error(status_text, "「コスト以上」は「コスト以下」より大きくできません")
             page.update()
             return None
 
@@ -609,7 +632,22 @@ def build_search_view(
             and max_resistance is not None
             and min_resistance > max_resistance
         ):
-            status_text.value = "「耐性以上」は「耐性以下」より大きくできません"
+            show_error(status_text, "「耐性以上」は「耐性以下」より大きくできません")
+            page.update()
+            return None
+
+        min_slot = (
+            int(slot_min_dropdown.value)
+            if slot_min_dropdown.value and slot_min_dropdown.value != _UNSELECTED
+            else None
+        )
+        max_slot = (
+            int(slot_max_dropdown.value)
+            if slot_max_dropdown.value and slot_max_dropdown.value != _UNSELECTED
+            else None
+        )
+        if min_slot is not None and max_slot is not None and min_slot > max_slot:
+            show_error(status_text, "「スロット以上」は「スロット以下」より大きくできません")
             page.update()
             return None
 
@@ -674,6 +712,8 @@ def build_search_view(
             ),
             min_resistance=min_resistance,
             max_resistance=max_resistance,
+            min_slot=min_slot,
+            max_slot=max_slot,
             # 1件多く取得し、201件目があれば「次へ」を有効にする（COUNT(*)を避けるため）
             limit=_PAGE_SIZE + 1,
             offset=offset,
@@ -695,7 +735,7 @@ def build_search_view(
         searched_batch_id = params.batch_id
 
         set_busy(True)
-        status_text.value = "検索中..."
+        show_info(status_text, "検索中...")
         page.update()
 
         conn = get_connection(db_path)
@@ -709,7 +749,8 @@ def build_search_view(
             conn.close()
 
         current_offset = offset
-        status_text.value = (
+        show_info(
+            status_text,
             f"検索結果: {current_offset + 1}〜{current_offset + len(rows)}件目を表示中"
             f"（全{total_count}件）"
             if rows
@@ -742,11 +783,11 @@ def build_search_view(
         try:
             count_value = int(raw)
         except ValueError:
-            status_text.value = "件数は半角数字で入力してください"
+            show_error(status_text, "件数は半角数字で入力してください")
             page.update()
             return
         if count_value < 1:
-            status_text.value = "件数は1以上の数値を入力してください"
+            show_error(status_text, "件数は1以上の数値を入力してください")
             page.update()
             return
 
@@ -775,11 +816,11 @@ def build_search_view(
         try:
             zeny_count = int(raw)
         except ValueError:
-            status_text.value = "練成回数は半角数字で入力してください"
+            show_error(status_text, "練成回数は半角数字で入力してください")
             page.update()
             return
         if zeny_count < 1:
-            status_text.value = "練成回数は1以上の数値を入力してください"
+            show_error(status_text, "練成回数は1以上の数値を入力してください")
             page.update()
             return
 
@@ -787,7 +828,7 @@ def build_search_view(
         if params is None:
             return
         if params.batch_id is None:
-            status_text.value = "練成回数で移動は、バッチを1つ選んで検索したときに使えます"
+            show_error(status_text, "練成回数で移動は、バッチを1つ選んで検索したときに使えます")
             page.update()
             return
 
@@ -798,7 +839,7 @@ def build_search_view(
         finally:
             conn.close()
         if position is None:
-            status_text.value = message
+            show_error(status_text, message)
             page.update()
             return
 
@@ -840,7 +881,7 @@ def build_search_view(
         """取込タブ・履歴タブから呼ばれ、指定バッチのみを対象に検索する。
 
         defaultsが指定された場合（取込タブから、防具ごとの検索初期設定が
-        ある場合に呼ばれる）は、コスト/耐性/スキル欠け/しきい値/並び替え/
+        ある場合に呼ばれる）は、コスト/スロット/耐性/スキル欠け/しきい値/並び替え/
         スキル集合をその内容で復元する。指定されない場合（履歴タブからの
         遷移時）は、従来通りすべて既定値にリセットする。
         """
@@ -864,6 +905,12 @@ def build_search_view(
                 str(defaults.has_deficiency)
                 if defaults.has_deficiency is not None
                 else _UNSELECTED
+            )
+            slot_min_dropdown.value = (
+                str(defaults.min_slot) if defaults.min_slot is not None else _UNSELECTED
+            )
+            slot_max_dropdown.value = (
+                str(defaults.max_slot) if defaults.max_slot is not None else _UNSELECTED
             )
             threshold_dropdown.value = str(defaults.threshold)
             sort_dropdown.value = defaults.sort
@@ -889,6 +936,8 @@ def build_search_view(
             resistance_min_dropdown.value = _UNSELECTED
             resistance_max_dropdown.value = _UNSELECTED
             deficiency_dropdown.value = _UNSELECTED
+            slot_min_dropdown.value = _UNSELECTED
+            slot_max_dropdown.value = _UNSELECTED
             threshold_dropdown.value = "1"
             sort_dropdown.value = DEFAULT_SORT
             current_set_dropdown.value = _UNSELECTED

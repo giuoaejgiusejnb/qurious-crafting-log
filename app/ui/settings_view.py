@@ -12,7 +12,12 @@ from app.core.armor_defaults import (
 )
 from app.core.backup import backup_database, restore_database
 from app.core.equipment import list_all_equipment_options
-from app.core.search import COST_OPTIONS, DEFAULT_SORT, RESISTANCE_OPTIONS
+from app.core.search import (
+    COST_OPTIONS,
+    DEFAULT_SORT,
+    RESISTANCE_OPTIONS,
+    SLOT_OPTIONS,
+)
 from app.core.skill_colors import (
     COLOR_CHOICES,
     DEFAULT_NEGATIVE_COLOR,
@@ -25,6 +30,7 @@ from app.core.skill_colors import (
 from app.core.skill_sets import list_skill_set_names
 from app.core.update_check import is_update_check_enabled, set_update_check_enabled
 from app.db.connection import get_connection
+from app.ui.messages import show_error, show_info
 from app.ui.skill_set_manager import build_skill_set_manager_content
 
 _UNSELECTED = "__unselected__"
@@ -142,6 +148,32 @@ def build_settings_view(
                 value=str(defaults.max_total_cost),
                 options=[ft.DropdownOption(key=n, text=n) for n in COST_OPTIONS],
             )
+            slot_min_dropdown = ft.Dropdown(
+                label="スロット以上",
+                width=140,
+                value=(
+                    str(defaults.min_slot)
+                    if defaults.min_slot is not None
+                    else _UNSELECTED
+                ),
+                options=[
+                    ft.DropdownOption(key=_UNSELECTED, text="（未選択）"),
+                    *[ft.DropdownOption(key=n, text=n) for n in SLOT_OPTIONS],
+                ],
+            )
+            slot_max_dropdown = ft.Dropdown(
+                label="スロット以下",
+                width=140,
+                value=(
+                    str(defaults.max_slot)
+                    if defaults.max_slot is not None
+                    else _UNSELECTED
+                ),
+                options=[
+                    ft.DropdownOption(key=_UNSELECTED, text="（未選択）"),
+                    *[ft.DropdownOption(key=n, text=n) for n in SLOT_OPTIONS],
+                ],
+            )
             resistance_min_dropdown = ft.Dropdown(
                 label="耐性以上",
                 width=140,
@@ -197,12 +229,37 @@ def build_settings_view(
                     min_cost = int(cost_min_dropdown.value or "")
                     max_cost = int(cost_max_dropdown.value or "")
                 except (TypeError, ValueError):
-                    status_text.value = "コストの指定が不正です"
+                    show_error(status_text, "コストの指定が不正です")
                     page.update()
                     return
                 if min_cost > max_cost:
-                    status_text.value = (
+                    show_error(
+                        status_text,
                         "「コスト以上」は「コスト以下」より大きくできません"
+                    )
+                    page.update()
+                    return
+
+                min_slot = (
+                    int(slot_min_dropdown.value)
+                    if slot_min_dropdown.value
+                    and slot_min_dropdown.value != _UNSELECTED
+                    else None
+                )
+                max_slot = (
+                    int(slot_max_dropdown.value)
+                    if slot_max_dropdown.value
+                    and slot_max_dropdown.value != _UNSELECTED
+                    else None
+                )
+                if (
+                    min_slot is not None
+                    and max_slot is not None
+                    and min_slot > max_slot
+                ):
+                    show_error(
+                        status_text,
+                        "「スロット以上」は「スロット以下」より大きくできません"
                     )
                     page.update()
                     return
@@ -220,7 +277,7 @@ def build_settings_view(
                     else None
                 )
                 if min_res is not None and max_res is not None and min_res > max_res:
-                    status_text.value = "「耐性以上」は「耐性以下」より大きくできません"
+                    show_error(status_text, "「耐性以上」は「耐性以下」より大きくできません")
                     page.update()
                     return
 
@@ -243,13 +300,15 @@ def build_settings_view(
                         else None
                     ),
                     sort=sort_dropdown.value or DEFAULT_SORT,
+                    min_slot=min_slot,
+                    max_slot=max_slot,
                 )
                 conn = get_connection(db_path)
                 try:
                     set_armor_defaults(conn, armor_name, new_defaults)
                 finally:
                     conn.close()
-                status_text.value = f"「{armor_name}」の初期設定を保存しました"
+                show_info(status_text, f"「{armor_name}」の初期設定を保存しました")
                 page.update()
 
             def do_reset(e: ft.Event[ft.TextButton]) -> None:
@@ -261,6 +320,16 @@ def build_settings_view(
                 threshold_dropdown.value = str(defaults.threshold)
                 cost_min_dropdown.value = str(defaults.min_total_cost)
                 cost_max_dropdown.value = str(defaults.max_total_cost)
+                slot_min_dropdown.value = (
+                    str(defaults.min_slot)
+                    if defaults.min_slot is not None
+                    else _UNSELECTED
+                )
+                slot_max_dropdown.value = (
+                    str(defaults.max_slot)
+                    if defaults.max_slot is not None
+                    else _UNSELECTED
+                )
                 resistance_min_dropdown.value = (
                     str(defaults.min_resistance)
                     if defaults.min_resistance is not None
@@ -277,7 +346,8 @@ def build_settings_view(
                     else _UNSELECTED
                 )
                 sort_dropdown.value = defaults.sort
-                status_text.value = (
+                show_info(
+                    status_text,
                     "既定値を表示しました（保存するには「保存」を押してください）"
                 )
                 page.update()
@@ -292,6 +362,7 @@ def build_settings_view(
                         ]
                     ),
                     ft.Row([cost_min_dropdown, cost_max_dropdown]),
+                    ft.Row([slot_min_dropdown, slot_max_dropdown]),
                     ft.Row([resistance_min_dropdown, resistance_max_dropdown]),
                     ft.Row([deficiency_dropdown]),
                     ft.Row([sort_dropdown]),
@@ -306,7 +377,7 @@ def build_settings_view(
             )
 
         def on_armor_select(e: ft.Event[ft.Dropdown]) -> None:
-            status_text.value = ""
+            show_info(status_text, "")
             if armor_dropdown.value:
                 load_armor_detail(armor_dropdown.value)
             page.update()
@@ -351,22 +422,23 @@ def build_settings_view(
             try:
                 backup_database(db_path, dest_path)
             except sqlite3.Error as exc:
-                status_text.value = f"バックアップに失敗しました: {exc}"
+                show_error(status_text, f"バックアップに失敗しました: {exc}")
                 page.update()
                 return
 
-            status_text.value = f"バックアップを保存しました: {dest_path}"
+            show_info(status_text, f"バックアップを保存しました: {dest_path}")
             page.update()
 
         def perform_restore(source_path: str) -> None:
             try:
                 safety_backup_path = restore_database(db_path, source_path)
             except (OSError, sqlite3.Error) as exc:
-                status_text.value = f"復元に失敗しました: {exc}"
+                show_error(status_text, f"復元に失敗しました: {exc}")
                 page.update()
                 return
 
-            status_text.value = (
+            show_info(
+                status_text,
                 "復元しました。反映するにはアプリを再起動してください。"
                 f"（復元前のデータは {safety_backup_path.name} として保存しています）"
             )
@@ -405,7 +477,7 @@ def build_settings_view(
                 return  # キャンセル
             picked_path = files[0].path
             if not picked_path:
-                status_text.value = "選択したファイルのパスを取得できませんでした"
+                show_error(status_text, "選択したファイルのパスを取得できませんでした")
                 page.update()
                 return
             confirm_restore(picked_path)
@@ -465,7 +537,7 @@ def build_settings_view(
                 )
             finally:
                 conn.close()
-            status_text.value = "保存しました"
+            show_info(status_text, "保存しました")
             page.update()
 
         return ft.Column(

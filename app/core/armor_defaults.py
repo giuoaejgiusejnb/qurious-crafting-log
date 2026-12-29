@@ -27,6 +27,9 @@ class ArmorSearchDefaults:
     max_resistance: int | None = None
     has_deficiency: int | None = None
     sort: str = DEFAULT_SORT
+    # 追加スロット。後から足した項目なので、保存済みの初期設定に無ければ未選択（None）になる
+    min_slot: int | None = None
+    max_slot: int | None = None
 
 
 def _load_all(conn: sqlite3.Connection) -> dict[str, dict]:
